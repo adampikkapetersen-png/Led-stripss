@@ -58,6 +58,9 @@ pre{margin:10px 0 0;font:12px/1.4 ui-monospace,monospace;color:var(--dim);white-
   <label for="csel">Write channel</label><select id="csel"></select>
   <label for="psel">Command style</label><select id="psel"></select>
   <div class="row" style="margin-top:10px"><button id="tr" style="flex:1">Red</button><button id="tg" style="flex:1">Green</button><button id="tb" style="flex:1">Blue</button></div>
+  <button id="sweep" style="width:100%;margin-top:10px">Slow sweep (3 seconds each)</button>
+  <label for="hex">Send raw bytes (hex)</label>
+  <div class="row"><input id="hex" type="text" placeholder="7e 07 05 03 ff 00 00 10 ef" style="flex:1;min-width:0;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px"><button id="hsend">Send</button></div>
   <pre id="log">Log appears here.</pre>
 </details>
 
@@ -126,6 +129,7 @@ const pad20=a=>{const f=a.concat(Array(19-a.length).fill(0));f.push(f.reduce((x,
 const PR={
  elk:{n:'ELK-BLEDOM (7E 07 05 03)',col:(r,g,b)=>[0x7e,7,5,3,r,g,b,0x10,0xef],on:[0x7e,4,4,0xf0,0,1,0xff,0,0xef],off:[0x7e,4,4,0,0,0,0xff,0,0xef]},
  elk2:{n:'ELK-BLEDOB (7E 00 05 03)',col:(r,g,b)=>[0x7e,0,5,3,r,g,b,0,0xef],on:[0x7e,4,4,0xf0,0,1,0xff,0,0xef],off:[0x7e,4,4,0,0,0,0xff,0,0xef]},
+ elk3:{n:'ELK variant (7E 07 05 03 … 00 EF)',col:(r,g,b)=>[0x7e,7,5,3,r,g,b,0,0xef],on:[0x7e,4,4,0xf0,0,1,0xff,0,0xef],off:[0x7e,4,4,0,0,0,0xff,0,0xef]},
  tri:{n:'Triones / HappyLighting (56)',col:(r,g,b)=>[0x56,r,g,b,0,0xf0,0xaa],on:[0xcc,0x23,0x33],off:[0xcc,0x24,0x33]},
  magic:{n:'Magic Hue / LEDnet (31)',col:(r,g,b)=>{const m=[0x31,r,g,b,0,0xf0,0x0f];m.push(m.reduce((a,c)=>a+c,0)&255);return m},on:[0x71,0x23,0x0f,0xa3],off:[0x71,0x24,0x0f,0xa4]},
  govee:{n:'Govee style (33 05 02)',col:(r,g,b)=>pad20([0x33,5,2,r,g,b]),on:pad20([0x33,1,1]),off:pad20([0x33,1,0])}
@@ -156,13 +160,16 @@ async function connect(){
  try{
   const d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SV});
   d.addEventListener('gattserverdisconnected',()=>{S.ch=null;status('Disconnected. Tap Connect strip to reconnect.')});
-  status('Connecting…');
+  status('Connecting…');log('Device name: '+(d.name||'(none)'));
   const srv=await d.gatt.connect();
   C=[];$('#csel').innerHTML='';
   for(const s of await srv.getPrimaryServices()){
    const sid=short(s.uuid);if(sid==='1800'||sid==='1801')continue;
    let chs=[];try{chs=await s.getCharacteristics()}catch(e){}
-   for(const c of chs)if(c.properties.write||c.properties.writeWithoutResponse){C.push({c,id:short(c.uuid),label:sid+' › '+short(c.uuid)});$('#csel').add(new Option(sid+' › '+short(c.uuid),C.length-1))}
+   for(const c of chs){
+    log('  '+sid+' › '+short(c.uuid)+' ['+Object.keys(c.properties).filter(k=>c.properties[k]).join(', ')+']');
+    if(c.properties.write||c.properties.writeWithoutResponse){C.push({c,id:short(c.uuid),label:sid+' › '+short(c.uuid)});$('#csel').add(new Option(sid+' › '+short(c.uuid),C.length-1))}
+   }
   }
   log('Found '+C.length+' write channels: '+C.map(x=>x.label).join(', '));
   if(!C.length){status('Connected to '+(d.name||'the strip')+' but found no write channel. Close MR Star completely, then try again.');return}
@@ -187,6 +194,26 @@ $('#wok').onclick=()=>{
  const ci=+$('#csel').value,pk=$('#psel').value;
  try{localStorage.setItem('strip-combo',JSON.stringify({label:C[ci].label,pk}))}catch(e){}
  $('#wiz').textContent='Saved: '+C[ci].label+' with '+PR[pk].n+'. You’re set.';$('#setup').open=false;W=null;
+};
+$('#hsend').onclick=async()=>{
+ if(!S.ch){status('Connect your strip first.');return}
+ S.test=true;const a=$('#hex').value.trim().split(/[\s,]+/).map(x=>parseInt(x,16)).filter(x=>!isNaN(x));
+ const ok=await send(a);log('Raw '+a.map(x=>x.toString(16).padStart(2,'0')).join(' ')+' → '+(ok?'sent':'failed'));
+};
+let sw=false;const wait=ms=>new Promise(r=>setTimeout(r,ms));
+$('#sweep').onclick=async()=>{
+ if(sw){sw=false;return}
+ if(!C.length){status('Connect your strip first.');return}
+ sw=true;$('#sweep').textContent='Stop sweep (tap when the strip reacts)';
+ const L=C.flatMap((x,ci)=>Object.keys(PR).map(pk=>[ci,pk]));
+ for(const[ci,pk]of L){
+  if(!sw)break;apply(ci,pk);
+  $('#wiz').textContent='Sweep: '+C[ci].label+' with '+PR[pk].n+'. Tap Stop if the strip changes.';
+  await test([255,0,0]);await wait(3000);if(!sw)break;await test([0,0,255]);await wait(2500);
+ }
+ $('#sweep').textContent='Slow sweep (3 seconds each)';
+ if(!sw)$('#wiz').textContent='Stopped on: '+C[$('#csel').value].label+' with '+PR[$('#psel').value].n+'. Tap “It’s red, use this” to keep it.';
+ else{sw=false;$('#wiz').textContent='Sweep finished with no reaction.'}
 };
 [['tr',[255,0,0]],['tg',[0,255,0]],['tb',[0,0,255]]].forEach(([id,c])=>$('#'+id).onclick=async()=>{if(!C.length)return;apply(+$('#csel').value,$('#psel').value);await test(c)});
 
