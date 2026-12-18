@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Strip Control</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0a0c15;--panel:#141828;--line:#242a44;--text:#eaeeff;--dim:#8d95b8;--glow:#ffc828;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(120% 55% at 50% 0,color-mix(in srgb,var(--glow) 26%,transparent),transparent 70%),var(--bg);color:var(--text);font:16px/1.45 "Bricolage Grotesque",system-ui,sans-serif;min-height:100vh}
+main{max-width:520px;margin:0 auto;padding:16px 16px 40px}
+h1{font-size:28px;font-weight:800;letter-spacing:-.02em;margin:4px 0 0}
+.sub{color:var(--dim);margin:0 0 6px}
+#jar{width:100%;display:block;margin:0 auto 6px;touch-action:manipulation}
+.row{display:flex;gap:10px;align-items:center}
+button,select{font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 12px;min-height:46px}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--glow);outline-offset:2px}
+button.main{background:var(--glow);border-color:transparent;color:#0a0c15;font-weight:800;flex:1}
+button.on{border-color:var(--glow);color:var(--glow)}
+#status{color:var(--dim);font-size:14px;margin:10px 2px 14px;min-height:20px}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:14px 0}
+.tabs button{padding:10px 2px;font-size:15px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.panel[hidden]{display:none}
+summary{font-weight:600;cursor:pointer}
+label{display:block;color:var(--dim);font-size:14px;margin:12px 0 4px}
+select{width:100%}
+input[type=range]{width:100%;accent-color:var(--glow);height:32px}
+input[type=color]{width:100%;height:50px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:3px}
+.sw{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-top:12px}
+.sw button{min-height:0;aspect-ratio:1;padding:0;border-radius:50%}
+video{width:100%;border-radius:12px;background:#000;display:block;margin-top:10px;aspect-ratio:16/9;object-fit:cover}
+.vw{position:relative}
+.box{position:absolute;border:2px dashed #fff;border-radius:6px;pointer-events:none;mix-blend-mode:difference}
+p.note{color:var(--dim);font-size:14px;margin:8px 0 0}
+pre{margin:10px 0 0;font:12px/1.4 ui-monospace,monospace;color:var(--dim);white-space:pre-wrap;max-height:130px;overflow:auto}
+.chk{display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--text)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Strip Control</h1>
+<p class="sub">Tap the jar to startle the fireflies.</p>
+<canvas id="jar" width="480" height="300" aria-label="Preview of your jar and strip color"></canvas>
+
+<div class="row">
+  <button class="main" id="conn">Connect strip</button>
+  <button id="pwr" class="on" aria-pressed="true">Power</button>
+</div>
+<div id="status" role="status">Not connected. The preview above still works.</div>
+
+<details class="panel" id="setup">
+  <summary>Strip setup (fixes “nothing happens”)</summary>
+  <p class="note" id="wiz">Connect first. Then tap Start, and say when the strip turns red.</p>
+  <div class="row" style="margin-top:10px"><button class="main" id="wnext">Start auto-find</button><button id="wok">It’s red, use this</button></div>
+  <label for="csel">Write channel</label><select id="csel"></select>
+  <label for="psel">Command style</label><select id="psel"></select>
+  <div class="row" style="margin-top:10px"><button id="tr" style="flex:1">Red</button><button id="tg" style="flex:1">Green</button><button id="tb" style="flex:1">Blue</button></div>
+  <pre id="log">Log appears here.</pre>
+</details>
+
+<label for="bri">Brightness</label>
+<input type="range" id="bri" min="2" max="100" value="100">
+
+<div class="tabs" role="tablist">
+  <button data-m="color" class="on">Color</button>
+  <button data-m="fx">Effects</button>
+  <button data-m="jar">Jar</button>
+  <button data-m="music">Music</button>
+  <button data-m="screen">TV</button>
+</div>
+
+<section class="panel" id="p-color">
+  <input type="color" id="pick" value="#ff3c78" aria-label="Pick a color">
+  <div class="sw" id="sw"></div>
+</section>
+
+<section class="panel" id="p-fx" hidden>
+  <label for="fxsel">Effect</label>
+  <select id="fxsel"><option value="breathe">Breathe</option><option value="rainbow">Rainbow</option><option value="fire">Fireplace</option><option value="strobe">Strobe</option></select>
+  <label for="fxspd">Speed</label>
+  <input type="range" id="fxspd" min="1" max="100" value="40">
+  <p class="note">Breathe and strobe use the color from the Color tab.</p>
+</section>
+
+<section class="panel" id="p-jar" hidden>
+  <label for="jst">Style</label>
+  <select id="jst"><option value="fire">Fireflies (amber and lime)</option><option value="fairy">Fairy dust (pink, lilac, gold)</option><option value="bug">Glow bugs (aqua and blue)</option></select>
+  <label for="jn">How many</label>
+  <input type="range" id="jn" min="2" max="16" value="7">
+  <label for="jsp">Speed</label>
+  <input type="range" id="jsp" min="5" max="100" value="40">
+  <label for="jamb">Background glow</label>
+  <input type="range" id="jamb" min="0" max="100" value="45">
+  <label class="chk"><input type="checkbox" id="jsync"> Flash together, like fireflies that sync up</label>
+  <p class="note">Each firefly blinks on its own rhythm. The strip shows them all added together.</p>
+</section>
+
+<section class="panel" id="p-music" hidden>
+  <button class="main" id="micbtn" style="width:100%">Start listening</button>
+  <label for="mstyle">Style</label>
+  <select id="mstyle"><option value="pulse">Beat pulse (color jumps on every beat)</option><option value="spec">Spectrum (bass red, mids green, highs blue)</option></select>
+  <label for="msens">Sensitivity</label>
+  <input type="range" id="msens" min="1" max="100" value="60">
+  <p class="note">Uses the phone mic, so keep the phone near the speaker.</p>
+</section>
+
+<section class="panel" id="p-screen" hidden>
+  <button class="main" id="camBtn" style="width:100%">Start camera</button>
+  <div class="vw"><video id="vid" playsinline muted></video><div class="box" id="box"></div></div>
+  <label for="carea">Sample area (dashed box)</label>
+  <input type="range" id="carea" min="10" max="100" value="60">
+  <label for="csat">Color boost</label>
+  <input type="range" id="csat" min="0" max="100" value="55">
+  <label for="csmo">Smoothing</label>
+  <input type="range" id="csmo" min="0" max="95" value="60">
+  <p class="note">Prop the phone so the camera sees the TV, and dim the room.</p>
+</section>
+</main>
+
+<script>
+const $=s=>document.querySelector(s);
+const pad20=a=>{const f=a.concat(Array(19-a.length).fill(0));f.push(f.reduce((x,y)=>x^y));return f};
+const PR={
+ elk:{n:'ELK-BLEDOM (7E 07 05 03)',col:(r,g,b)=>[0x7e,7,5,3,r,g,b,0x10,0xef],on:[0x7e,4,4,0xf0,0,1,0xff,0,0xef],off:[0x7e,4,4,0,0,0,0xff,0,0xef]},
+ elk2:{n:'ELK-BLEDOB (7E 00 05 03)',col:(r,g,b)=>[0x7e,0,5,3,r,g,b,0,0xef],on:[0x7e,4,4,0xf0,0,1,0xff,0,0xef],off:[0x7e,4,4,0,0,0,0xff,0,0xef]},
+ tri:{n:'Triones / HappyLighting (56)',col:(r,g,b)=>[0x56,r,g,b,0,0xf0,0xaa],on:[0xcc,0x23,0x33],off:[0xcc,0x24,0x33]},
+ magic:{n:'Magic Hue / LEDnet (31)',col:(r,g,b)=>{const m=[0x31,r,g,b,0,0xf0,0x0f];m.push(m.reduce((a,c)=>a+c,0)&255);return m},on:[0x71,0x23,0x0f,0xa3],off:[0x71,0x24,0x0f,0xa4]},
+ govee:{n:'Govee style (33 05 02)',col:(r,g,b)=>pad20([0x33,5,2,r,g,b]),on:pad20([0x33,1,1]),off:pad20([0x33,1,0])}
+};
+const SV=[];for(let i=0xff00;i<=0xfff9;i++)SV.push(i);
+SV.push(0xae00,0xae30,0xfee0,0xfd00,'6e400001-b5a3-f393-e0a9-e50e24dcca9e','00010203-0405-0607-0809-0a0b0c0d1910');
+const S={mode:'color',rgb:[255,60,120],bri:1,on:true,ch:null,p:null,last:'',lastT:0,test:false};
+let C=[],W=null,busy=false;
+const status=t=>$('#status').textContent=t;
+const log=m=>{const e=$('#log');e.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+e.textContent).slice(0,1200)};
+const short=u=>{const m=u.match(/^0000(....)-0000-1000-8000-00805f9b34fb$/);return m?m[1]:u};
+Object.keys(PR).forEach(k=>$('#psel').add(new Option(PR[k].n,k)));
+
+async function send(a){
+ if(!S.ch||busy)return false;busy=true;
+ try{const u=new Uint8Array(a);
+  if(S.ch.properties.writeWithoutResponse)await S.ch.writeValueWithoutResponse(u);else await S.ch.writeValueWithResponse(u);
+  return true}
+ catch(e){log('Write failed: '+e.message);return false}
+ finally{busy=false}
+}
+function apply(ci,pk){S.ch=C[ci].c;S.p=PR[pk];$('#csel').value=ci;$('#psel').value=pk}
+async function test(c){S.test=true;await send(S.p.on);await send(S.p.col(...c));log('Sent '+c+' via '+C[$('#csel').value].label+' / '+S.p.n)}
+function score(id,pk){const k={fff3:['elk','elk2'],ffd9:['tri'],ffe9:['magic','tri'],ffe1:['elk','tri','magic']}[id.toLowerCase()];return k&&k.includes(pk)?k.indexOf(pk):9}
+
+async function connect(){
+ if(!navigator.bluetooth){status('No Web Bluetooth here. Open this page in Chrome on Android.');return}
+ try{
+  const d=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:SV});
+  d.addEventListener('gattserverdisconnected',()=>{S.ch=null;status('Disconnected. Tap Connect strip to reconnect.')});
+  status('Connecting…');
+  const srv=await d.gatt.connect();
+  C=[];$('#csel').innerHTML='';
+  for(const s of await srv.getPrimaryServices()){
+   const sid=short(s.uuid);if(sid==='1800'||sid==='1801')continue;
+   let chs=[];try{chs=await s.getCharacteristics()}catch(e){}
+   for(const c of chs)if(c.properties.write||c.properties.writeWithoutResponse){C.push({c,id:short(c.uuid),label:sid+' › '+short(c.uuid)});$('#csel').add(new Option(sid+' › '+short(c.uuid),C.length-1))}
+  }
+  log('Found '+C.length+' write channels: '+C.map(x=>x.label).join(', '));
+  if(!C.length){status('Connected to '+(d.name||'the strip')+' but found no write channel. Close MR Star completely, then try again.');return}
+  let saved=null;try{saved=JSON.parse(localStorage.getItem('strip-combo'))}catch(e){}
+  const si=saved?C.findIndex(x=>x.label===saved.label):-1;
+  W=null;$('#wnext').textContent='Start auto-find';
+  if(si>=0&&PR[saved.pk]){apply(si,saved.pk);S.test=false;S.last='';await send(S.p.on);status('Connected to '+(d.name||'your strip')+'.')}
+  else{apply(0,'elk');S.test=false;$('#setup').open=true;status('Connected to '+(d.name||'your strip')+'. Open Strip setup and tap Start auto-find.')}
+ }catch(e){status('Couldn’t connect: '+e.message)}
+}
+$('#wnext').onclick=async()=>{
+ if(!C.length){status('Connect your strip first.');return}
+ if(!W){W={i:-1,L:C.flatMap((x,ci)=>Object.keys(PR).map(pk=>[ci,pk,score(x.id,pk)])).sort((a,b)=>a[2]-b[2])}}
+ W.i=(W.i+1)%W.L.length;const[ci,pk]=W.L[W.i];apply(ci,pk);
+ $('#wnext').textContent='Not red, try next';
+ $('#wiz').textContent=`Option ${W.i+1} of ${W.L.length}: ${C[ci].label} with ${PR[pk].n}. Is the strip red?`;
+ await test([255,0,0]);
+};
+$('#wok').onclick=()=>{
+ if(!S.ch){status('Connect your strip first.');return}
+ S.test=false;S.last='';S.on=true;$('#pwr').classList.add('on');
+ const ci=+$('#csel').value,pk=$('#psel').value;
+ try{localStorage.setItem('strip-combo',JSON.stringify({label:C[ci].label,pk}))}catch(e){}
+ $('#wiz').textContent='Saved: '+C[ci].label+' with '+PR[pk].n+'. You’re set.';$('#setup').open=false;W=null;
+};
+[['tr',[255,0,0]],['tg',[0,255,0]],['tb',[0,0,255]]].forEach(([id,c])=>$('#'+id).onclick=async()=>{if(!C.length)return;apply(+$('#csel').value,$('#psel').value);await test(c)});
+
+function hsv(h,s,v){h=((h%360)+360)%360/60;const i=Math.floor(h),f=h-i,p=v*(1-s),q=v*(1-s*f),t=v*(1-s*(1-f));
+ return[[v,t,p],[q,v,p],[p,v,t],[p,q,v],[t,p,v],[v,p,q]][i%6].map(x=>x*255)}
+function rgb2hsv(r,g,b){r/=255;g/=255;b/=255;const M=Math.max(r,g,b),n=Math.min(r,g,b),d=M-n;let h=0;
+ if(d){h=M===r?((g-b)/d)%6:M===g?(b-r)/d+2:(r-g)/d+4;h*=60}return[(h+360)%360,M?d/M:0,M]}
+
+// Effects
+let fire=.6;
+function fx(t){
+ const e=$('#fxsel').value,sp=+$('#fxspd').value/50,[r,g,b]=S.rgb;
+ if(e==='rainbow')return hsv(t/1000*40*sp,1,1);
+ if(e==='breathe'){const k=(Math.sin(t/1000*2*sp)+1)/2*.95+.05;return[r*k,g*k,b*k]}
+ if(e==='strobe')return Math.floor(t/(120/sp))%2?[r,g,b]:[0,0,0];
+ fire+=(Math.random()-fire)*.15*sp;return[255*fire,70*fire*fire,6*fire]
+}
+
+// Jar: fireflies and fairies
+const PAL={fire:{c:[[255,190,30],[190,255,50]],amb:[22,12,0]},fairy:{c:[[255,100,200],[165,115,255],[255,215,110],[110,255,220]],amb:[26,8,40]},bug:{c:[[40,255,165],[100,185,255]],amb:[0,14,18]}};
+let F=[];
+const mkFly=(t,st)=>({x:Math.random(),y:Math.random(),t0:t-2000+Math.random()*2800,dur:1000,rest:1000,c:st.c[0],i:0});
+function jar(t){
+ const n=+$('#jn').value,sp=+$('#jsp').value/40,st=PAL[$('#jst').value],sync=$('#jsync').checked,am=+$('#jamb').value/50;
+ while(F.length<n)F.push(mkFly(t,st));F.length=n;
+ let r=st.amb[0]*am,g=st.amb[1]*am,b=st.amb[2]*am;
+ for(const f of F){
+  if(t>f.t0+f.dur+f.rest){
+   f.c=st.c[Math.floor(Math.random()*st.c.length)];
+   if(sync){const P=4000/sp;f.t0=Math.ceil(t/P)*P+Math.random()*180;f.dur=900/sp;f.rest=60}
+   else{f.t0=t;f.dur=(500+Math.random()*1300)/sp;f.rest=Math.random()<.2?300/sp:(1200+Math.random()*5500)/sp}
+  }
+  const x=(t-f.t0)/f.dur;f.i=x>0&&x<1?Math.pow(Math.sin(Math.PI*x),2):0;
+  const k=Math.pow(f.i,1.4);r+=f.c[0]*k;g+=f.c[1]*k;b+=f.c[2]*k;
+ }
+ return[Math.min(255,r),Math.min(255,g),Math.min(255,b)]
+}
+$('#jar').onclick=()=>{const t=performance.now();F.forEach(f=>{f.t0=t+Math.random()*450;f.dur=800+Math.random()*700;f.rest=2500})};
+$('#jst').onchange=()=>{F=[]};
+
+// Music
+const M={ctx:null,an:null,buf:null,hue:0,avg:0,peak:[.1,.1,.1],lastBeat:0};
+async function startMic(){
+ try{
+  const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  M.ctx=new (window.AudioContext||window.webkitAudioContext)();
+  M.an=M.ctx.createAnalyser();M.an.fftSize=512;M.an.smoothingTimeConstant=.5;
+  M.ctx.createMediaStreamSource(st).connect(M.an);M.buf=new Uint8Array(M.an.frequencyBinCount);
+  $('#micbtn').textContent='Listening';
+ }catch(e){status('Mic blocked: '+e.message)}
+}
+const band=(a,b)=>{let s=0;for(let i=a;i<b;i++)s+=M.buf[i];return s/(b-a)/255};
+function music(t){
+ if(!M.an)return[0,0,0];
+ M.an.getByteFrequencyData(M.buf);
+ const sens=.4+$('#msens').value/50,b=[band(1,4),band(4,20),band(20,100)];
+ if($('#mstyle').value==='spec')return b.map((v,i)=>{M.peak[i]=Math.max(M.peak[i]*.995,v,.05);return Math.pow(v/M.peak[i],1.5)*255*Math.min(sens,1.5)});
+ M.peak[0]=Math.max(M.peak[0]*.995,b[0],.05);
+ const lvl=Math.min(1,Math.pow(b[0]/M.peak[0],2)*sens);
+ M.avg+=(b[0]-M.avg)*.05;
+ if(b[0]>M.avg*1.35&&b[0]>.12&&t-M.lastBeat>180){M.hue+=70+Math.random()*60;M.lastBeat=t}
+ return hsv(M.hue,1,.08+.92*lvl)
+}
+
+// TV sync via camera
+const K={on:false,cv:document.createElement('canvas'),cur:[0,0,0]};
+K.cv.width=32;K.cv.height=18;
+async function startCam(){
+ try{
+  const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:640,height:360}});
+  const v=$('#vid');v.srcObject=st;await v.play();K.on=true;$('#camBtn').textContent='Camera running';drawBox();
+ }catch(e){status('Camera blocked: '+e.message)}
+}
+function drawBox(){const k=$('#carea').value/100,b=$('#box');b.style.width=k*100+'%';b.style.height=k*100+'%';b.style.left=(1-k)*50+'%';b.style.top=(1-k)*50+'%'}
+function screen(){
+ const v=$('#vid');if(!K.on||v.readyState<2)return K.cur;
+ const x=K.cv.getContext('2d',{willReadFrequently:true});x.drawImage(v,0,0,32,18);
+ const k=$('#carea').value/100,x0=Math.floor(32*(1-k)/2),y0=Math.floor(18*(1-k)/2),w=Math.max(1,Math.round(32*k)),h=Math.max(1,Math.round(18*k));
+ const d=x.getImageData(x0,y0,w,h).data;let r=0,g=0,b=0;const n=d.length/4;
+ for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}
+ let[hh,s,val]=rgb2hsv(r/n,g/n,b/n);
+ s=Math.min(1,s*(1+$('#csat').value/25));val=Math.min(1,Math.pow(val,.8)*1.4);
+ const t=hsv(hh,s,val),a=$('#csmo').value/100;
+ K.cur=K.cur.map((o,i)=>o+(t[i]-o)*(1-a));return K.cur
+}
+
+// Jar preview drawing
+const cx=$('#jar').getContext('2d');
+const rgba=(c,a)=>`rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
+const body=()=>{cx.beginPath();cx.roundRect(110,62,260,222,44)};
+function drawJar(c){
+ cx.clearRect(0,0,480,300);
+ const lum=Math.max(c[0],c[1],c[2])/255;
+ body();cx.save();cx.clip();
+ cx.fillStyle='rgba(12,16,30,.9)';cx.fillRect(0,0,480,300);
+ const g=cx.createRadialGradient(240,200,6,240,190,170);g.addColorStop(0,rgba(c,.2+.55*lum));g.addColorStop(1,rgba(c,.04));
+ cx.fillStyle=g;cx.fillRect(0,0,480,300);
+ if(S.mode==='jar')for(const f of F){
+  f.x=Math.min(1,Math.max(0,f.x+(Math.random()-.5)*.012));f.y=Math.min(1,Math.max(0,f.y+(Math.random()-.5)*.012));
+  const px=125+f.x*230,py=82+f.y*186,i=f.i;
+  if(i>.02){const rr=8+34*i,gg=cx.createRadialGradient(px,py,0,px,py,rr);gg.addColorStop(0,rgba(f.c,.95*i+.05));gg.addColorStop(1,rgba(f.c,0));cx.fillStyle=gg;cx.fillRect(px-rr,py-rr,rr*2,rr*2)}
+  cx.fillStyle='rgba(255,255,255,'+(.15+.8*i)+')';cx.fillRect(px-1.5,py-1.5,3,3);
+ }
+ cx.restore();
+ body();cx.strokeStyle='rgba(200,215,255,.4)';cx.lineWidth=3;cx.stroke();
+ cx.fillStyle='#2b3047';cx.beginPath();cx.roundRect(140,28,200,34,8);cx.fill();
+}
+function paint(c){
+ const m=Math.max(...c);document.documentElement.style.setProperty('--glow',m<40?'rgb(70,70,90)':`rgb(${c})`);drawJar(c);
+}
+
+// Main loop
+function frame(t){
+ let c=S.rgb;
+ if(S.mode==='fx')c=fx(t);else if(S.mode==='jar')c=jar(t);else if(S.mode==='music')c=music(t);else if(S.mode==='screen')c=screen();
+ c=c.map(v=>Math.max(0,Math.min(255,Math.round(v*S.bri))));
+ if(!S.on)c=[0,0,0];
+ paint(c);
+ if(S.p&&S.ch&&!S.test&&t-S.lastT>80){const key=c.join();if(key!==S.last||t-S.lastT>1500){S.last=key;S.lastT=t;send(S.p.col(...c))}}
+ requestAnimationFrame(frame)
+}
+
+// UI
+['#ff2d2d','#ff8a00','#ffd400','#31e05a','#00e5d0','#2f7bff','#8a4dff','#ff3cb4'].forEach(c=>{const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-label','Set color '+c);b.onclick=()=>setColor(c);$('#sw').append(b)});
+function setColor(h){S.rgb=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));$('#pick').value=h;if(S.mode!=='color'&&S.mode!=='fx')setMode('color')}
+function setMode(m){
+ S.mode=m;S.test=false;document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));
+ ['color','fx','jar','music','screen'].forEach(k=>$('#p-'+k).hidden=k!==m)
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
+$('#pick').oninput=e=>setColor(e.target.value);
+$('#bri').oninput=e=>S.bri=e.target.value/100;
+$('#conn').onclick=connect;
+$('#micbtn').onclick=startMic;
+$('#camBtn').onclick=startCam;
+$('#carea').oninput=drawBox;
+$('#pwr').onclick=async e=>{S.on=!S.on;e.target.classList.toggle('on',S.on);e.target.setAttribute('aria-pressed',S.on);S.test=false;if(S.p&&S.ch)await send(S.on?S.p.on:S.p.off);S.last=''};
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
