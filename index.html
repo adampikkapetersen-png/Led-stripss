@@ -127,6 +127,14 @@ pre{margin:10px 0 0;font:12px/1.4 ui-monospace,monospace;color:var(--dim);white-
 const $=s=>document.querySelector(s);
 const pad20=a=>{const f=a.concat(Array(19-a.length).fill(0));f.push(f.reduce((x,y)=>x^y));return f};
 const PR={
+ mrstar:{n:'MR Star (BC … 55)',on:[0xbc,1,1,1,0x55],off:[0xbc,1,1,0,0x55],
+  set:(c,st)=>{
+   const[h,s,v]=rgb2hsv(c[0],c[1],c[2]),out=[],u=n=>[(n>>8)&255,n&255];
+   let H=Math.round(h),Sx=Math.round(s*1000);const B=Math.round(v*1024);
+   if(v<0.02){H=st.H??0;Sx=st.S??1000}
+   if(st.H!==H||st.S!==Sx){out.push([0xbc,4,6,...u(H),...u(Sx),0,0,0x55]);st.H=H;st.S=Sx}
+   if(st.B===undefined||Math.abs(st.B-B)>=3||(B===0&&st.B!==0)){out.push([0xbc,5,6,...u(B),0,0,0,0,0x55]);st.B=B}
+   return out}},
  elk:{n:'ELK-BLEDOM (7E 07 05 03)',col:(r,g,b)=>[0x7e,7,5,3,r,g,b,0x10,0xef],on:[0x7e,4,4,0xf0,0,1,0xff,0,0xef],off:[0x7e,4,4,0,0,0,0xff,0,0xef]},
  elk2:{n:'ELK-BLEDOB (7E 00 05 03)',col:(r,g,b)=>[0x7e,0,5,3,r,g,b,0,0xef],on:[0x7e,4,4,0xf0,0,1,0xff,0,0xef],off:[0x7e,4,4,0,0,0,0xff,0,0xef]},
  elk3:{n:'ELK variant (7E 07 05 03 … 00 EF)',col:(r,g,b)=>[0x7e,7,5,3,r,g,b,0,0xef],on:[0x7e,4,4,0xf0,0,1,0xff,0,0xef],off:[0x7e,4,4,0,0,0,0xff,0,0xef]},
@@ -134,9 +142,10 @@ const PR={
  magic:{n:'Magic Hue / LEDnet (31)',col:(r,g,b)=>{const m=[0x31,r,g,b,0,0xf0,0x0f];m.push(m.reduce((a,c)=>a+c,0)&255);return m},on:[0x71,0x23,0x0f,0xa3],off:[0x71,0x24,0x0f,0xa4]},
  govee:{n:'Govee style (33 05 02)',col:(r,g,b)=>pad20([0x33,5,2,r,g,b]),on:pad20([0x33,1,1]),off:pad20([0x33,1,0])}
 };
+Object.values(PR).forEach(p=>{if(!p.set)p.set=c=>[p.col(...c)]});
 const SV=[];for(let i=0xff00;i<=0xfff9;i++)SV.push(i);
 SV.push(0xae00,0xae30,0xfee0,0xfd00,'6e400001-b5a3-f393-e0a9-e50e24dcca9e','00010203-0405-0607-0809-0a0b0c0d1910');
-const S={mode:'color',rgb:[255,60,120],bri:1,on:true,ch:null,p:null,last:'',lastT:0,test:false};
+const S={mode:'color',rgb:[255,60,120],bri:1,on:true,ch:null,p:null,last:'',lastT:0,test:false,st:{},sending:false};
 let C=[],W=null,busy=false;
 const status=t=>$('#status').textContent=t;
 const log=m=>{const e=$('#log');e.textContent=(new Date().toLocaleTimeString()+'  '+m+'\n'+e.textContent).slice(0,1200)};
@@ -151,9 +160,10 @@ async function send(a){
  catch(e){log('Write failed: '+e.message);return false}
  finally{busy=false}
 }
-function apply(ci,pk){S.ch=C[ci].c;S.p=PR[pk];$('#csel').value=ci;$('#psel').value=pk}
-async function test(c){S.test=true;await send(S.p.on);await send(S.p.col(...c));log('Sent '+c+' via '+C[$('#csel').value].label+' / '+S.p.n)}
-function score(id,pk){const k={fff3:['elk','elk2'],ffd9:['tri'],ffe9:['magic','tri'],ffe1:['elk','tri','magic']}[id.toLowerCase()];return k&&k.includes(pk)?k.indexOf(pk):9}
+function apply(ci,pk){S.ch=C[ci].c;S.p=PR[pk];S.st={};$('#csel').value=ci;$('#psel').value=pk}
+async function sendFrames(fr){S.sending=true;try{for(const f of fr){if(!(await send(f))){S.st={};break}}}finally{S.sending=false}}
+async function test(c){S.test=true;S.st={};await sendFrames([S.p.on,...S.p.set(c,S.st)]);log('Sent '+c+' via '+C[$('#csel').value].label+' / '+S.p.n)}
+function score(id,pk){const k={fff3:['mrstar','elk','elk2'],ffd9:['tri'],ffe9:['magic','tri'],ffe1:['elk','tri','magic']}[id.toLowerCase()];return k&&k.includes(pk)?k.indexOf(pk):9}
 
 async function connect(){
  if(!navigator.bluetooth){status('No Web Bluetooth here. Open this page in Chrome on Android.');return}
@@ -177,6 +187,7 @@ async function connect(){
   const si=saved?C.findIndex(x=>x.label===saved.label):-1;
   W=null;$('#wnext').textContent='Start auto-find';
   if(si>=0&&PR[saved.pk]){apply(si,saved.pk);S.test=false;S.last='';await send(S.p.on);status('Connected to '+(d.name||'your strip')+'.')}
+  else if(d.name==='GATT--DEMO'&&C.some(x=>x.id.toLowerCase()==='fff3')){apply(C.findIndex(x=>x.id.toLowerCase()==='fff3'),'mrstar');S.test=false;S.last='';await send(S.p.on);status('Connected to your MR Star strip. Try a color.')}
   else{apply(0,'elk');S.test=false;$('#setup').open=true;status('Connected to '+(d.name||'your strip')+'. Open Strip setup and tap Start auto-find.')}
  }catch(e){status('Couldn’t connect: '+e.message)}
 }
@@ -332,7 +343,7 @@ function frame(t){
  c=c.map(v=>Math.max(0,Math.min(255,Math.round(v*S.bri))));
  if(!S.on)c=[0,0,0];
  paint(c);
- if(S.p&&S.ch&&!S.test&&t-S.lastT>80){const key=c.join();if(key!==S.last||t-S.lastT>1500){S.last=key;S.lastT=t;send(S.p.col(...c))}}
+ if(S.p&&S.ch&&!S.test&&!S.sending&&t-S.lastT>80){const key=c.join();if(key!==S.last||t-S.lastT>1500){S.last=key;S.lastT=t;sendFrames(S.p.set(c,S.st))}}
  requestAnimationFrame(frame)
 }
 
